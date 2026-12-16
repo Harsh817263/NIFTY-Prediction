@@ -1,5 +1,5 @@
 {
-  "run_utc": "2026-12-09T18:31:32.773749+00:00",
+  "run_utc": "2026-12-16T15:42:00.979411+00:00",
   "observations_total_labels": 398,
   "binary_rows": 398,
   "feature_complete_binary_rows": 398,
@@ -14,11 +14,11 @@
   "usable_trading_strategy_validated": false,
   "trading_strategy_blocker": "No verified historical futures/options fills, contract-specific price series, dated Paytm Money cost schedule and bid-ask/slippage data have been joined. Spot-direction classification is not executable P&L.",
   "important_warning": "All results remain exploratory until the anchor and realistic trading costs are validated.",
-  "run_id": "48374301793",
+  "run_id": "49835476965",
   "source_quality": {
     "source_files_read": 21,
-    "valid_in_session_rows": 894464,
-    "daily_sessions": 2387,
+    "valid_in_session_rows": 896339,
+    "daily_sessions": 2392,
     "data_quality_warnings": 0,
     "independent_close_check_available": true,
     "independent_close_check_mismatches": 0,
@@ -38,7 +38,7 @@
     "latest_forecast_generated": false,
     "latest_forecast_error": "The next nominal expiry derived from the latest verified calendar has already passed. Refresh the official expiry/calendar data before issuing another current forecast.",
     "data_quality_status": "BLOCKED",
-    "generated_at_utc": "2026-12-09T18:31:52.568163+00:00",
+    "generated_at_utc": "2026-12-16T15:42:22.521914+00:00",
     "payload_schema_valid": true,
     "temporal_leakage_checks": "PASS"
   }

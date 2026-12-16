@@ -4,7 +4,7 @@
   "latest_forecast_generated": false,
   "latest_forecast_error": "The next nominal expiry derived from the latest verified calendar has already passed. Refresh the official expiry/calendar data before issuing another current forecast.",
   "data_quality_status": "BLOCKED",
-  "generated_at_utc": "2026-12-09T18:31:52.568163+00:00",
+  "generated_at_utc": "2026-12-16T15:42:22.521914+00:00",
   "payload_schema_valid": true,
   "temporal_leakage_checks": "PASS"
 }
