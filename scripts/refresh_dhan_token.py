@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import os
 import sys
-from urllib.parse import urlencode
 
 import pyotp
 import requests
@@ -32,9 +31,12 @@ def main() -> int:
 
     try:
         totp = pyotp.TOTP(totp_secret).now()
-        params = urlencode({"dhanClientId": client_id, "pin": pin, "totp": totp})
-        endpoint = "https://auth.dhan.co/app/generateAccessToken?" + params
-        response = requests.get(endpoint, timeout=30)
+        endpoint = "https://auth.dhan.co/app/generateAccessToken"
+        response = requests.post(
+            endpoint,
+            params={"dhanClientId": client_id, "pin": pin, "totp": totp},
+            timeout=30,
+        )
         if not response.ok:
             print("DHAN_AUTH_ERROR: Token service returned HTTP", response.status_code, file=sys.stderr)
             return 2
