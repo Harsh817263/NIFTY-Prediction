@@ -154,3 +154,5 @@ def main() -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
+
+# CI trigger: rerun the public-data anchor and secondary-source audit after the latest research fixes.
