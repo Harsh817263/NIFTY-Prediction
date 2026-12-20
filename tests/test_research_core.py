@@ -195,7 +195,7 @@ def test_technical_indicators_are_calculated_from_prior_completed_sessions_only(
     })
     values = _calculate_features(
         daily=daily,
-        minutes=pd.DataFrame(columns=["timestamp", "open", "high", "low", "close"]),
+        minutes=pd.DataFrame(columns=["timestamp", "open", "high", "low", "close", "session_date"]),
         anchor_date=anchor_date,
         anchor_row=anchor_row,
         previous_cycle_return=0.01,
