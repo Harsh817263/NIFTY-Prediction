@@ -43,6 +43,19 @@ The audit scanned all 124,458,249 rows. The requested 2021–2026 sample is not 
 5. **Dhan:** authenticated collection has not passed. Token renewal/TOTP was inconsistent, and the rolling-options request returned DH-905 for the tested requiredData payload. No Dhan raw options data was downloaded. The Dhan workflow is retained for manual dispatch and monthly scheduled retry after credentials/request parameters are corrected.
 6. **Licence:** the dataset card labels the licence as `other`. Raw Parquet is not committed or redistributed; confirm source terms before external/commercial use.
 
+## Additional source routes discovered (20 December 2026)
+
+A separate source screen found candidates that may help fill the pre-October-2024 gap:
+- TradeMarkk's Hugging Face dataset publishes NIFTY index/options 1-minute partitions from approximately 2021–2026 and declares CC-BY-NC-4.0. Its option coverage is explicitly partial; it is not yet audited. See [ALTERNATIVE_DATA_SOURCES.md](ALTERNATIVE_DATA_SOURCES.md).
+- A Zenodo archive publishes NIFTY spot, futures and options 1-minute data for 2017–2020. It is not yet audited and cannot alone fill the later gap.
+- OptionVault publishes a much larger 300+ GB candidate archive, but access, licence and provenance need review before use.
+
+These are candidates, not verified inputs. No raw files have been downloaded or included in the current audit. Do not merge their rows into a backtest until immutable revisions, licence terms, coverage, timestamps, OHLC, contract identifiers, zero-volume handling and synchronized spot/futures joins pass review.
+
+## Workflow implementation check
+
+The existing options workflow references `scripts/exploratory_positional_backtest.py` and `tests/test_exploratory_positional_backtest.py`, but both files are absent from the default branch. A preflight guard now stops the workflow immediately when these files are missing, and the monthly schedule is disabled to avoid repeated non-runnable jobs. This is an implementation blocker, not a passed backtest.
+
 ## Gate decision
 
 - Basic schema, OHLC and timestamp checks: **PASS**.
