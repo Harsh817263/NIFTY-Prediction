@@ -1036,3 +1036,5 @@ def save_figures(cycles: pd.DataFrame, results_dir: Path) -> list[str]:
     plt.close(fig)
     created.append(p2.name)
     return created
+
+# Trigger full indicator-combination research run on GitHub Actions.
