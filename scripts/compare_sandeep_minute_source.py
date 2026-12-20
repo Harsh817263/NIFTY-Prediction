@@ -211,7 +211,7 @@ def compare(alternative: pd.DataFrame, official: pd.DataFrame, primary: pd.DataF
         "source_repository_differs_from_primary_source_repository": True,
         "underlying_provider_lineage_independently_verified": False,
         "source_is_official": False,
-        "data_status": "DIAGNOSTIC_ONLY",
+        "data_status": "NO_OVERLAP" if merged.empty else "DIAGNOSTIC_ONLY",
         "coverage_start": str(merged["session_date"].min()) if len(merged) else None,
         "coverage_end": str(merged["session_date"].max()) if len(merged) else None,
         "official_rows_in_overlap": int(len(merged)),
@@ -233,7 +233,10 @@ def compare(alternative: pd.DataFrame, official: pd.DataFrame, primary: pd.DataF
             "The primary archive may use a different minute timestamp convention; 15:29 bar close may differ from official EOD close."
         ],
     }
-    return merged, pd.DataFrame(yearly).sort_values("year"), report
+    yearly_frame = pd.DataFrame(yearly)
+    if yearly_frame.empty:
+        yearly_frame = pd.DataFrame(columns=["year"])
+    return merged, yearly_frame.sort_values("year"), report
 
 
 def main() -> int:
