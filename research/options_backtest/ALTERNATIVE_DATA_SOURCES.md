@@ -17,7 +17,7 @@ The existing `rissin/nse-options-intraday` intraday archive covers 2024-10-01 th
 - Published fields include timestamp, OHLC, volume, open interest, trading_day, symbol, and option strike/type/expiry.
 - Dataset card declares **CC-BY-NC-4.0**. This is non-commercial; do not use for commercial deployment or redistribute raw data. Review attribution and licence terms before ingestion.
 - Dataset card warns that option coverage is partial and illiquid/far strikes may be absent.
-- **Status: CANDIDATE — NOT AUDITED.** The published range and schema could help fill the 2021–2024 gap, but completeness, contract coverage, timestamp quality, source lineage, and row-level tradability have not been independently checked.
+- **Status: CANDIDATE — NOT AUDITED.** The NIFTY spot partition is small enough for a bounded independent 10:00-anchor cross-check. The published range and schema could help fill the 2021–2024 gap, but completeness, contract coverage, timestamp quality, source lineage, and row-level tradability have not been independently checked.
 
 ### 2. Zenodo — NIFTY spot, futures and options 1-minute (2017–2020)
 
@@ -30,7 +30,8 @@ The existing `rissin/nse-options-intraday` intraday archive covers 2024-10-01 th
 
 - Repository: https://github.com/QuantDev-stack/OptionVault
 - Published scope: 1-minute/1-second Indian market data, 300+ GB; NSE cash and futures from 2018, NSE options from 2018, plus tick and Level-2 data.
-- **Status: CANDIDATE — NOT AUDITED.** Large size and unknown redistribution/data rights make it unsuitable for automatic ingestion until access method, licence, provenance, and storage budget are reviewed.
+- The repository advertises an MIT licence for its code, but says the complete 300+ GB dataset is available only to licensed users; the README notes commercial datasets require licensing. Do not infer that the MIT code licence grants rights to the underlying market data.
+- **Status: CANDIDATE — NOT AUDITED.** Potentially useful because it advertises NIFTY futures volume/OI and option Greeks, but paid access, 300+ GB size, data provenance, and dataset licence need review before use.
 
 ### 4. Existing rissin archive
 
