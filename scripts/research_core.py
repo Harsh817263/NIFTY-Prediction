@@ -410,15 +410,14 @@ def _calculate_features(
     month_angle = 2.0 * math.pi * (anchor_date.month - 1) / 12.0
     values["month_sin"] = math.sin(month_angle)
     values["month_cos"] = math.cos(month_angle)
-    if len(prior):
-        latest = prior.iloc[-1]
-        for col in ("ctx_india_vix", "ctx_india_vix_ret1", "ctx_india_vix_ret5",
-                    "ctx_sp500_ret1", "ctx_nasdaq_ret1", "ctx_usdinr_ret1", "ctx_crude_ret1"):
-            values[col] = float(latest[col]) if col in prior.columns and pd.notna(latest[col]) else np.nan
-    else:
-        for col in ("ctx_india_vix", "ctx_india_vix_ret1", "ctx_india_vix_ret5",
-                    "ctx_sp500_ret1", "ctx_nasdaq_ret1", "ctx_usdinr_ret1", "ctx_crude_ret1"):
-            values[col] = np.nan
+    # Context was already shifted to the previous observed source session for this exact NIFTY date.
+    # Read the anchor-date row, not the prior NIFTY row, to avoid an accidental two-session lag.
+    context_today = daily.loc[pd.to_datetime(daily["session_date"]).eq(pd.Timestamp(anchor_date))]
+    context_cols = ("ctx_india_vix", "ctx_india_vix_ret1", "ctx_india_vix_ret5",
+                    "ctx_sp500_ret1", "ctx_nasdaq_ret1", "ctx_usdinr_ret1", "ctx_crude_ret1")
+    latest_context = context_today.iloc[0] if len(context_today) else pd.Series(dtype=float)
+    for col in context_cols:
+        values[col] = float(latest_context[col]) if col in latest_context.index and pd.notna(latest_context[col]) else np.nan
     return values
 
 
