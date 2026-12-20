@@ -1,4 +1,5 @@
 name: NIFTY Weekly Expiry Research
+# Trigger audit: verify Actions push execution path.
 
 on:
   push:
