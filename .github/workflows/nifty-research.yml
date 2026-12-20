@@ -17,6 +17,8 @@ on:
       - "tests/test_refresh_dhan_token.py"
       - "scripts/compare_alternative_minute_source.py"
       - "scripts/compare_sandeep_minute_source.py"
+      - "scripts/audit_trademarkk_anchor.py"
+      - "tests/test_trademarkk_anchor.py"
       - "tests/test_sandeep_minute_source.py"
       - "scripts/update_status.py"
       - "tests/test_official_reconciliation.py"
@@ -71,7 +73,9 @@ jobs:
       - name: Restore public source-data cache
         uses: actions/cache@v4
         with:
-          path: data/raw/nifty50
+          path: |
+            data/raw/nifty50
+            data/cache/trademarkk
           key: nifty-raw-${{ runner.os }}-${{ github.run_id }}
           restore-keys: |
             nifty-raw-${{ runner.os }}-
@@ -117,6 +121,11 @@ jobs:
             python scripts/fetch_data.py
           fi
 
+      - name: Cross-check 10:00 anchor against second published NIFTY archive
+        id: independent_anchor_audit
+        continue-on-error: true
+        run: python scripts/audit_trademarkk_anchor.py
+
       - name: Run target construction, baselines and walk-forward analysis
         id: research
         run: python scripts/run_research.py
@@ -138,6 +147,8 @@ jobs:
           path: |
             data/processed/**
             data/reconciliation/sandeep_minute_source_report.json
+            data/reconciliation/trademarkk_10am_anchor_report.json
+            data/reconciliation/trademarkk_10am_anchor_comparison.csv
             data/reconciliation/sandeep_minute_vs_official_daily.csv
             data/reconciliation/sandeep_minute_comparison_by_year.csv
             research/results/**
