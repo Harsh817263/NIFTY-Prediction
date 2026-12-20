@@ -19,7 +19,7 @@ LOGS = ROOT / "logs"
 sys.path.insert(0, str(ROOT / "scripts"))
 
 from research_core import (  # noqa: E402
-    load_minute_files, daily_aggregates, apply_official_daily_closes, construct_weekly_table,
+    load_minute_files, daily_aggregates, apply_official_daily_closes, attach_lagged_context, construct_weekly_table,
     evaluate_research, try_yahoo_daily_validation, save_figures,
 )
 from build_pages_forecasts import write_forecast_payload  # noqa: E402
@@ -124,6 +124,9 @@ def main() -> int:
         expiry_verification_path = ROOT / "data" / "reconciliation" / "expiry_verification.csv"
         daily, official_close_quality = apply_official_daily_closes(daily, official_close_path)
         quality["official_daily_close_validation"] = official_close_quality
+        context_path = ROOT / "data" / "raw" / "context" / "daily_context.csv"
+        daily, context_quality = attach_lagged_context(daily, context_path)
+        quality["lagged_market_context"] = context_quality
         if not expiry_verification_path.is_file():
             raise FileNotFoundError("Official NSE expiry verification table is required.")
         quality["daily_sessions"] = int(len(daily))
