@@ -4,6 +4,7 @@ import pandas as pd
 
 from scripts.research_core import (
     _parse_timestamp_column, load_minute_files, daily_aggregates, construct_weekly_table, apply_official_daily_closes,
+    evaluate_selective_threshold,
 )
 
 
@@ -133,3 +134,44 @@ def test_official_close_override_uses_nse_close(tmp_path):
     assert result["session_close"].tolist() == [103.5, 104.5]
     assert result["session_close_archive"].tolist() == [103.0, 104.0]
     assert report["official_sessions_matched"] == 2
+
+
+
+def test_selective_threshold_is_selected_on_development_and_reported_on_holdout():
+    development = []
+    # 30 confident correct predictions; 10 lower-confidence incorrect predictions.
+    for _ in range(30):
+        development.append({"y_true": 1, "p_up": 0.80})
+    for _ in range(10):
+        development.append({"y_true": 0, "p_up": 0.60})
+    holdout = [
+        {"y_true": 1, "p_up": 0.82},
+        {"y_true": 1, "p_up": 0.78},
+        {"y_true": 1, "p_up": 0.77},
+        {"y_true": 1, "p_up": 0.76},
+        {"y_true": 0, "p_up": 0.20},
+        {"y_true": 0, "p_up": 0.25},
+        {"y_true": 0, "p_up": 0.30},
+        {"y_true": 1, "p_up": 0.60},
+        {"y_true": 0, "p_up": 0.60},
+        {"y_true": 1, "p_up": 0.55},
+    ]
+
+    report = evaluate_selective_threshold(development, holdout, target_accuracy=0.70, minimum_predictions=20)
+
+    assert report["threshold_selected_on_development"] == 0.55
+    assert report["development_accuracy"] == 0.75
+    assert report["development_predictions"] == 40
+    assert report["holdout_predictions"] == 7
+    assert abs(report["holdout_accuracy"] - (4 / 7)) < 1e-12
+
+
+def test_selective_threshold_does_not_claim_70_without_development_evidence():
+    development = [{"y_true": i % 2, "p_up": 0.60 if i % 2 == 0 else 0.40} for i in range(40)]
+    holdout = [{"y_true": i % 2, "p_up": 0.60 if i % 2 == 0 else 0.40} for i in range(20)]
+
+    report = evaluate_selective_threshold(development, holdout, target_accuracy=0.70, minimum_predictions=20)
+
+    assert report["threshold_selected_on_development"] is None
+    assert report["holdout_accuracy"] is None
+    assert report["status"] == "NO_DEVELOPMENT_THRESHOLD_MET"
