@@ -43,6 +43,9 @@ FEATURE_COLUMNS = [
     "stoch_k_14", "momentum_10", "cci_20",
     "ctx_india_vix", "ctx_india_vix_ret1", "ctx_india_vix_ret5",
     "ctx_sp500_ret1", "ctx_nasdaq_ret1", "ctx_usdinr_ret1", "ctx_crude_ret1",
+    "candle_body_pct", "candle_upper_wick_pct", "candle_lower_wick_pct",
+    "candle_close_location", "candle_range_pct", "volume_rel20", "volume_z20",
+    "price_volume_efficiency",
 ]
 
 
@@ -102,7 +105,12 @@ def load_minute_files(files: Iterable[Path]) -> tuple[pd.DataFrame, dict[str, An
         frame["source_file"] = path.name
         for col in ("open", "high", "low", "close"):
             frame[col] = pd.to_numeric(frame[col], errors="coerce")
-        frames.append(frame[["timestamp", "open", "high", "low", "close", "source_file"]])
+        if "volume" in frame.columns:
+            frame["volume"] = pd.to_numeric(frame["volume"], errors="coerce")
+            frame.loc[~np.isfinite(frame["volume"]) | frame["volume"].lt(0), "volume"] = np.nan
+        else:
+            frame["volume"] = np.nan
+        frames.append(frame[["timestamp", "open", "high", "low", "close", "volume", "source_file"]])
     if not frames:
         raise FileNotFoundError("No readable CSV market data files were found.")
     data = pd.concat(frames, ignore_index=True)
@@ -158,6 +166,8 @@ def daily_aggregates(minutes: pd.DataFrame) -> pd.DataFrame:
     if minutes.empty:
         raise ValueError("No market bars after validation.")
     ordered = minutes.sort_values("timestamp").copy()
+    if "volume" not in ordered.columns:
+        ordered["volume"] = np.nan
     result = ordered.groupby("session_date", sort=True).agg(
         session_open=("open", "first"),
         session_high=("high", "max"),
@@ -166,7 +176,11 @@ def daily_aggregates(minutes: pd.DataFrame) -> pd.DataFrame:
         first_bar=("timestamp", "first"),
         last_bar=("timestamp", "last"),
         bars=("timestamp", "size"),
+        volume_valid_bars=("volume", "count"),
+        session_volume=("volume", lambda values: values.sum(min_count=1)),
     ).reset_index()
+    result["volume_coverage"] = result["volume_valid_bars"] / result["bars"]
+    result.loc[result["volume_coverage"] < 0.99, "session_volume"] = np.nan
     result["session_date"] = pd.to_datetime(result["session_date"])
     result["max_unchanged_close_run"] = 1
     result["unchanged_close_fraction"] = 0.0
@@ -392,6 +406,47 @@ def _calculate_features(
     prev_close = float(prior["session_close"].iloc[-1]) if len(prior) else np.nan
     anchor_price = float(anchor_row["anchor_price"])
     values["overnight_gap"] = anchor_price / prev_close - 1 if np.isfinite(prev_close) and prev_close > 0 else np.nan
+
+    # Use only the latest completed daily candle before the 10:00 forecast anchor.
+    if len(prior):
+        last = prior.iloc[-1]
+        candle_range = float(last["session_high"] - last["session_low"])
+        candle_open = float(last["session_open"])
+        candle_close = float(last["session_close"])
+        candle_high = float(last["session_high"])
+        candle_low = float(last["session_low"])
+        denominator = candle_range if candle_range > 0 else np.nan
+        values["candle_body_pct"] = (candle_close - candle_open) / candle_open if candle_open > 0 else np.nan
+        values["candle_upper_wick_pct"] = (candle_high - max(candle_open, candle_close)) / denominator if np.isfinite(denominator) else np.nan
+        values["candle_lower_wick_pct"] = (min(candle_open, candle_close) - candle_low) / denominator if np.isfinite(denominator) else np.nan
+        values["candle_close_location"] = (candle_close - candle_low) / denominator if np.isfinite(denominator) else np.nan
+        values["candle_range_pct"] = candle_range / candle_close if candle_close > 0 else np.nan
+    else:
+        for name in ("candle_body_pct", "candle_upper_wick_pct", "candle_lower_wick_pct", "candle_close_location", "candle_range_pct"):
+            values[name] = np.nan
+
+    # Missing or partial volume is not converted to zero.
+    if "session_volume" in prior.columns:
+        recent_volume = float(prior["session_volume"].iloc[-1]) if pd.notna(prior["session_volume"].iloc[-1]) else np.nan
+        volume_window = pd.to_numeric(prior["session_volume"].tail(20), errors="coerce").dropna()
+        if len(volume_window) >= 15 and np.isfinite(recent_volume):
+            mean_volume = float(volume_window.mean())
+            std_volume = float(volume_window.std(ddof=1))
+            values["volume_rel20"] = recent_volume / mean_volume if mean_volume > 0 else np.nan
+            values["volume_z20"] = (recent_volume - mean_volume) / std_volume if std_volume > 0 else np.nan
+        else:
+            values["volume_rel20"] = np.nan
+            values["volume_z20"] = np.nan
+        if len(prior) >= 2 and np.isfinite(recent_volume):
+            prior_return = float(prior["session_close"].iloc[-1] / prior["session_close"].iloc[-2] - 1)
+            values["price_volume_efficiency"] = prior_return / math.log1p(recent_volume) if recent_volume >= 0 else np.nan
+        else:
+            values["price_volume_efficiency"] = np.nan
+    else:
+        values["volume_rel20"] = np.nan
+        values["volume_z20"] = np.nan
+        values["price_volume_efficiency"] = np.nan
+
     today_minutes = _day_minutes(minutes, anchor_date)
     anchor_timestamp = pd.Timestamp(anchor_row["anchor_timestamp"])
     time_of_anchor = anchor_timestamp.time()
