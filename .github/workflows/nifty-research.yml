@@ -9,6 +9,7 @@ on:
     paths:
       - ".github/workflows/nifty-research.yml"
       - "scripts/fetch_data.py"
+      - "scripts/fetch_context_data.py"
       - "scripts/research_core.py"
       - "scripts/run_research.py"
       - "scripts/build_pages_forecasts.py"
@@ -76,6 +77,7 @@ jobs:
           path: |
             data/raw/nifty50
             data/cache/trademarkk
+            data/raw/context
           key: nifty-raw-${{ runner.os }}-${{ github.run_id }}
           restore-keys: |
             nifty-raw-${{ runner.os }}-
@@ -126,6 +128,11 @@ jobs:
         continue-on-error: true
         run: python scripts/audit_trademarkk_anchor.py
 
+      - name: Fetch optional India VIX and global context history
+        id: context_fetch
+        continue-on-error: true
+        run: python scripts/fetch_context_data.py
+
       - name: Run target construction, baselines and walk-forward analysis
         id: research
         run: python scripts/run_research.py
@@ -146,6 +153,7 @@ jobs:
           name: nifty-research-${{ github.run_id }}
           path: |
             data/processed/**
+            data/raw/context/daily_context_manifest.json
             data/reconciliation/sandeep_minute_source_report.json
             data/reconciliation/trademarkk_10am_anchor_report.json
             data/reconciliation/trademarkk_10am_anchor_comparison.csv
