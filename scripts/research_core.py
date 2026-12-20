@@ -37,6 +37,8 @@ FEATURE_COLUMNS = [
     "prior_cycle_return", "prior_cycle_up",
     "prior_close_range_position", "session_gap_days",
     "post_expiry_change", "month_sin", "month_cos",
+    "ctx_india_vix", "ctx_india_vix_ret1", "ctx_india_vix_ret5",
+    "ctx_sp500_ret1", "ctx_nasdaq_ret1", "ctx_usdinr_ret1", "ctx_crude_ret1",
 ]
 
 
@@ -219,6 +221,48 @@ def apply_official_daily_closes(daily: pd.DataFrame, official_path: Path) -> tup
     }
 
 
+def attach_lagged_context(daily: pd.DataFrame, context_path: Path | None) -> tuple[pd.DataFrame, dict[str, Any]]:
+    """Attach prior-observed-session context only; never use same-session closing data."""
+    result = daily.copy()
+    report: dict[str, Any] = {"available": False, "source": "Yahoo Finance via yfinance", "lookahead_policy": "shift(1) by each instrument's observed sessions before date join"}
+    if context_path is None or not Path(context_path).is_file():
+        report["reason"] = "context file unavailable; core NIFTY-only feature set retained"
+        return result, report
+    raw = pd.read_csv(context_path)
+    required = {"date", "symbol", "close"}
+    if not required.issubset(raw.columns):
+        raise ValueError("Context file missing columns: " + str(sorted(required - set(raw.columns))))
+    raw["date"] = pd.to_datetime(raw["date"], errors="coerce").dt.normalize()
+    raw["close"] = pd.to_numeric(raw["close"], errors="coerce")
+    raw = raw.dropna(subset=["date", "symbol", "close"]).sort_values(["symbol", "date"])
+    if (raw["close"] <= 0).any():
+        raise ValueError("Context series contains non-positive close values")
+    frames = []
+    for symbol, group in raw.groupby("symbol", sort=True):
+        group = group.sort_values("date").drop_duplicates("date", keep="last").copy()
+        close = group["close"].astype(float)
+        group[f"ctx_{symbol}"] = close.shift(1)
+        group[f"ctx_{symbol}_ret1"] = close.pct_change(1).shift(1)
+        group[f"ctx_{symbol}_ret5"] = close.pct_change(5).shift(1)
+        group[f"ctx_{symbol}_ret20"] = close.pct_change(20).shift(1)
+        frames.append(group[["date"] + [c for c in group.columns if c.startswith("ctx_")]])
+    wide = frames[0]
+    for frame in frames[1:]:
+        wide = wide.merge(frame, on="date", how="outer", validate="one_to_one")
+    wide = wide.rename(columns={"date": "session_date"})
+    result["session_date"] = pd.to_datetime(result["session_date"]).dt.normalize()
+    result = result.merge(wide, on="session_date", how="left", validate="one_to_one")
+    used = [c for c in wide.columns if c.startswith("ctx_")]
+    report.update({
+        "available": True,
+        "symbols": sorted(raw["symbol"].astype(str).unique().tolist()),
+        "rows": int(len(raw)),
+        "feature_columns": used,
+        "non_null_fraction": {c: float(result[c].notna().mean()) for c in used},
+    })
+    return result, report
+
+
 def build_expiry_candidates(daily: pd.DataFrame, verification_path: Path | None = None) -> pd.DataFrame:
     """Use the official verification table when supplied; otherwise use non-confirmatory heuristics."""
     if verification_path is not None and Path(verification_path).is_file():
@@ -366,6 +410,15 @@ def _calculate_features(
     month_angle = 2.0 * math.pi * (anchor_date.month - 1) / 12.0
     values["month_sin"] = math.sin(month_angle)
     values["month_cos"] = math.cos(month_angle)
+    if len(prior):
+        latest = prior.iloc[-1]
+        for col in ("ctx_india_vix", "ctx_india_vix_ret1", "ctx_india_vix_ret5",
+                    "ctx_sp500_ret1", "ctx_nasdaq_ret1", "ctx_usdinr_ret1", "ctx_crude_ret1"):
+            values[col] = float(latest[col]) if col in prior.columns and pd.notna(latest[col]) else np.nan
+    else:
+        for col in ("ctx_india_vix", "ctx_india_vix_ret1", "ctx_india_vix_ret5",
+                    "ctx_sp500_ret1", "ctx_nasdaq_ret1", "ctx_usdinr_ret1", "ctx_crude_ret1"):
+            values[col] = np.nan
     return values
 
 
@@ -664,8 +717,12 @@ def evaluate_research(cycles: pd.DataFrame, output_dir: Path) -> dict[str, Any]:
     data["target"] = data["label"].map({"DOWN": 0, "UP": 1, "FLAT": np.nan})
     data = data.loc[data["target"].notna()].copy().reset_index(drop=True)
     data["target"] = data["target"].astype(int)
-    # Feature rows at the very beginning can be incomplete; keep them for audit but not model fitting.
-    feature_complete = data[FEATURE_COLUMNS].notna().sum(axis=1) >= len(FEATURE_COLUMNS) - 2
+    # Optional context features enter only when at least 80% populated; otherwise retain core features.
+    active_features = [c for c in FEATURE_COLUMNS if data[c].notna().mean() >= 0.80]
+    core_features = [c for c in FEATURE_COLUMNS if not c.startswith("ctx_")]
+    if not set(core_features).issubset(active_features):
+        active_features = core_features
+    feature_complete = data[active_features].notna().sum(axis=1) >= len(active_features) - 2
     feature_data = data.loc[feature_complete].copy().reset_index(drop=True)
     if len(feature_data) < 80:
         raise ValueError("Only " + str(len(feature_data)) + " binary rows with mostly complete features; insufficient for a meaningful walk-forward test.")
@@ -675,7 +732,7 @@ def evaluate_research(cycles: pd.DataFrame, output_dir: Path) -> dict[str, Any]:
     # Honor 104-row target when possible; lower only for sample-size feasibility and report it.
     min_history = min(104, max(30, int(len(dev) * 0.40)))
     models = ["logistic", "extra_trees"]
-    dev_pred_records, _ = _rolling_predictions(dev, FEATURE_COLUMNS, models, min_history)
+    dev_pred_records, _ = _rolling_predictions(dev, active_features, models, min_history)
     dev_rows: list[dict[str, Any]] = []
     for name, records in dev_pred_records.items():
         if records:
@@ -689,7 +746,7 @@ def evaluate_research(cycles: pd.DataFrame, output_dir: Path) -> dict[str, Any]:
     model_metric = dev_metrics.loc[dev_metrics["candidate"].isin(models)].copy()
     model_metric = model_metric.sort_values(["balanced_accuracy", "brier"], ascending=[False, True], na_position="last")
     chosen = str(model_metric.iloc[0]["candidate"]) if len(model_metric) else "logistic"
-    hold_records, _ = _rolling_predictions(feature_data, FEATURE_COLUMNS, ["logistic", "extra_trees"], split_idx)
+    hold_records, _ = _rolling_predictions(feature_data, active_features, ["logistic", "extra_trees"], split_idx)
     hold_rows = {}
     holdout_records: list[dict[str, Any]] = []
     for name, records in hold_records.items():
@@ -739,6 +796,8 @@ def evaluate_research(cycles: pd.DataFrame, output_dir: Path) -> dict[str, Any]:
         "minimum_training_history": int(min_history),
         "pre_registered_target_training_history": 104,
         "development_selected_model": chosen,
+        "active_feature_columns": active_features,
+        "optional_context_features_active": [c for c in active_features if c.startswith("ctx_")],
         "calendar_status": "EXPLORATORY_ONLY",
         "reason_not_confirmatory": "Weekly expiry dates were generated from weekday regimes and inferred from available bars; official historical expiry calendar and holiday shifts are not independently reconciled.",
         "usable_trading_strategy_validated": False,
