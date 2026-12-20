@@ -17,7 +17,7 @@ The existing `rissin/nse-options-intraday` intraday archive covers 2024-10-01 th
 - Published fields include timestamp, OHLC, volume, open interest, trading_day, symbol, and option strike/type/expiry.
 - Dataset card declares **CC-BY-NC-4.0**. This is non-commercial; do not use for commercial deployment or redistribute raw data. Review attribution and licence terms before ingestion.
 - Dataset card warns that option coverage is partial and illiquid/far strikes may be absent.
-- **Status: CANDIDATE — NOT AUDITED.** The NIFTY spot partition is small enough for a bounded independent 10:00-anchor cross-check. The published range and schema could help fill the 2021–2024 gap, but completeness, contract coverage, timestamp quality, source lineage, and row-level tradability have not been independently checked.
+- **Status: CANDIDATE — NOT AUDITED.** The NIFTY spot partition is 8.38 MB; its file revision is pinned to `92e0288` and its published SHA-256 is recorded in the audit script. A diagnostic script now downloads this exact file and compares the first 10:00–10:03 IST bar open by session against the primary minute archive. The workflow treats this as continue-on-error diagnostic output, not as an official source pass. The options partitions' completeness, contract coverage, timestamp quality, source lineage, and row-level tradability remain unaudited.
 
 ### 2. Zenodo — NIFTY spot, futures and options 1-minute (2017–2020)
 
@@ -43,7 +43,7 @@ The existing `rissin/nse-options-intraday` intraday archive covers 2024-10-01 th
 1. Pin an immutable dataset revision and record source URL, licence, retrieval timestamp, file hashes, and exact file list.
 2. Audit date/expiry/strike/option-type coverage by year and expiry; detect missing sessions and missing strikes.
 3. Validate timestamps, timezone, duplicate keys, OHLC consistency, volume/OI anomalies, and zero-volume/stale bars.
-4. Join option bars to synchronized NIFTY spot and NIFTY futures bars; independently validate the 10:00 anchor and futures VWAP inputs.
+4. Join option bars to synchronized NIFTY spot and NIFTY futures bars; independently validate the 10:00 anchor and futures VWAP inputs. The new `scripts/audit_trademarkk_anchor.py` provides only the first bounded spot-anchor diagnostic; its result must be inspected before any status change.
 5. Never use zero-volume bars as executable fills. Require conservative next-bar or quote-based fills and explicitly model spread, slippage, lot sizes, and dated fees.
 6. Keep source-level development/validation/holdout periods disjoint. Do not use this source screening to tune strategy rules.
 7. If IV and bid/ask are absent, label reconstructed Greeks and OHLC fills as approximations; they cannot pass execution-fidelity validation.
