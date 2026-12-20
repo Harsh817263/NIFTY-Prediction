@@ -2,6 +2,15 @@ name: NIFTY Weekly Expiry Research
 # Trigger audit: verify Actions push execution path.
 
 on:
+  pull_request:
+    branches:
+      - main
+    paths:
+      - ".github/workflows/nifty-research.yml"
+      - "scripts/fetch_context_data.py"
+      - "scripts/research_core.py"
+      - "scripts/run_research.py"
+      - "tests/test_context_features.py"
   push:
     branches:
       - main
