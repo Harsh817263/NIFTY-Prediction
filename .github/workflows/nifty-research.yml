@@ -13,32 +13,10 @@ on:
       - "scripts/run_research.py"
       - "tests/test_context_features.py"
   push:
+    # Run on every push to main; avoid path-filter omissions during research updates.
     branches:
       - main
       - "research/**"
-    paths:
-      - ".github/workflows/nifty-research.yml"
-      - "scripts/fetch_data.py"
-      - "scripts/fetch_context_data.py"
-      - "scripts/research_core.py"
-      - "scripts/run_research.py"
-      - "scripts/build_pages_forecasts.py"
-      - "tests/test_pages_forecasts.py"
-      - "scripts/refresh_dhan_token.py"
-      - "tests/test_refresh_dhan_token.py"
-      - "scripts/compare_alternative_minute_source.py"
-      - "scripts/compare_sandeep_minute_source.py"
-      - "scripts/audit_trademarkk_anchor.py"
-      - "tests/test_trademarkk_anchor.py"
-      - "tests/test_sandeep_minute_source.py"
-      - "scripts/update_status.py"
-      - "tests/test_official_reconciliation.py"
-      - "tests/test_archive_close_reconciliation.py"
-      - "scripts/fetch_dhan_recent.py"
-      - "tests/test_research_core.py"
-      - "tests/test_context_features.py"
-      - "notebooks/NIFTY_Prediction_Colab_Runner.ipynb"
-      - "requirements.txt"
   schedule:
     # Wednesday at 10:15 IST, after the current Tuesday-expiry regime's 10:00 anchor.
     - cron: "45 4 * * 3"
