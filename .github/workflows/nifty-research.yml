@@ -17,6 +17,7 @@ on:
       - "tests/test_refresh_dhan_token.py"
       - "scripts/compare_alternative_minute_source.py"
       - "scripts/compare_sandeep_minute_source.py"
+      - "tests/test_sandeep_minute_source.py"
       - "scripts/update_status.py"
       - "tests/test_official_reconciliation.py"
       - "tests/test_archive_close_reconciliation.py"
