@@ -120,6 +120,11 @@ jobs:
         id: research
         run: python scripts/run_research.py
 
+      - name: Audit secondary minute archive against NSE daily OHLC
+        id: secondary_minute_audit
+        continue-on-error: true
+        run: python scripts/compare_sandeep_minute_source.py
+
       - name: Refresh README status block
         if: always() && steps.checkout.outcome == 'success'
         run: python scripts/update_status.py
@@ -131,6 +136,9 @@ jobs:
           name: nifty-research-${{ github.run_id }}
           path: |
             data/processed/**
+            data/reconciliation/sandeep_minute_source_report.json
+            data/reconciliation/sandeep_minute_vs_official_daily.csv
+            data/reconciliation/sandeep_minute_comparison_by_year.csv
             research/results/**
             docs/data/extra_trees_forecasts.json
             logs/ERROR_LOG.md
