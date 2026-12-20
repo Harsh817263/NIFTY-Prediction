@@ -158,10 +158,19 @@ def compare(alternative: pd.DataFrame, official: pd.DataFrame, primary: pd.DataF
     official = official[official_cols].drop_duplicates("session_date")
     primary = primary.copy()
     primary["session_date"] = pd.to_datetime(primary["session_date"], errors="coerce").dt.date
-    primary_cols = ["session_date"] + [
-        column for column in ("session_open", "session_high", "session_low", "session_close")
-        if column in primary.columns
-    ]
+    # The current reconciliation artifact stores the archive's daily close as
+    # archive_close (not session_close); normalize names before joining.
+    primary_aliases = {
+        "primary_open": ("session_open",),
+        "primary_high": ("session_high",),
+        "primary_low": ("session_low",),
+        "primary_close": ("archive_close", "session_close"),
+    }
+    for output_col, candidates in primary_aliases.items():
+        source_col = next((name for name in candidates if name in primary.columns), None)
+        if source_col is not None:
+            primary[output_col] = pd.to_numeric(primary[source_col], errors="coerce")
+    primary_cols = ["session_date"] + [name for name in primary_aliases if name in primary.columns]
     primary = primary[primary_cols].drop_duplicates("session_date")
 
     merged = alternative.merge(official, on="session_date", how="inner", validate="one_to_one")
@@ -173,7 +182,7 @@ def compare(alternative: pd.DataFrame, official: pd.DataFrame, primary: pd.DataF
         for field in ("open", "high", "low", "close"):
             official_col = "official_close" if field == "close" else f"official_{field}"
             alternative_col = f"alternative_{field}"
-            primary_col = f"session_{field}"
+            primary_col = f"primary_{field}"
             if official_col not in group:
                 continue
             diff = (group[alternative_col] - group[official_col]).abs()
@@ -191,8 +200,8 @@ def compare(alternative: pd.DataFrame, official: pd.DataFrame, primary: pd.DataF
         yearly.append(row)
 
     merged["secondary_vs_primary_close_abs_difference"] = (
-        merged["alternative_close"] - merged["session_close"]
-    ).abs()
+        merged["alternative_close"] - merged["primary_close"]
+    ).abs() if "primary_close" in merged else pd.NA
     close_diff = merged["secondary_close_abs_difference"].dropna()
     primary_diff = merged["primary_close_abs_difference"].dropna() if "primary_close_abs_difference" in merged else pd.Series(dtype=float)
     report = {
