@@ -710,6 +710,67 @@ def _rolling_predictions(
     return records, fitted_counts
 
 
+def evaluate_selective_threshold(
+    development_records: Iterable[dict[str, Any]],
+    holdout_records: Iterable[dict[str, Any]],
+    target_accuracy: float = 0.70,
+    minimum_predictions: int = 20,
+) -> dict[str, Any]:
+    """Choose an abstention threshold on development OOF predictions only."""
+    dev = pd.DataFrame(list(development_records))
+    hold = pd.DataFrame(list(holdout_records))
+    result: dict[str, Any] = {
+        "target_accuracy": float(target_accuracy),
+        "minimum_development_predictions": int(minimum_predictions),
+        "threshold_selected_on_development": None,
+        "development_accuracy": None,
+        "development_predictions": 0,
+        "development_coverage": 0.0,
+        "holdout_accuracy": None,
+        "holdout_predictions": 0,
+        "holdout_coverage": 0.0,
+        "status": "NO_DEVELOPMENT_THRESHOLD_MET",
+        "selection_rule": "lowest confidence threshold with development accuracy >= target and minimum sample count; holdout never used for threshold selection",
+    }
+    if dev.empty or hold.empty or not {"y_true", "p_up"}.issubset(dev.columns) or not {"y_true", "p_up"}.issubset(hold.columns):
+        result["status"] = "INSUFFICIENT_PREDICTION_RECORDS"
+        return result
+    dev = dev.dropna(subset=["y_true", "p_up"]).copy()
+    hold = hold.dropna(subset=["y_true", "p_up"]).copy()
+    if dev.empty or hold.empty:
+        result["status"] = "INSUFFICIENT_PREDICTION_RECORDS"
+        return result
+    dev["confidence"] = np.maximum(dev["p_up"].astype(float), 1.0 - dev["p_up"].astype(float))
+    hold["confidence"] = np.maximum(hold["p_up"].astype(float), 1.0 - hold["p_up"].astype(float))
+    thresholds = (0.55, 0.60, 0.65, 0.70, 0.75, 0.80, 0.85, 0.90)
+    feasible = []
+    for threshold in thresholds:
+        selected = dev.loc[dev["confidence"] >= threshold]
+        if len(selected) < minimum_predictions:
+            continue
+        accuracy = float((selected["y_true"].astype(int) == (selected["p_up"].astype(float) >= 0.5).astype(int)).mean())
+        if accuracy >= target_accuracy:
+            feasible.append((threshold, accuracy, len(selected)))
+    if not feasible:
+        return result
+    threshold, dev_accuracy, dev_n = min(feasible, key=lambda row: row[0])
+    selected_hold = hold.loc[hold["confidence"] >= threshold]
+    result.update({
+        "threshold_selected_on_development": float(threshold),
+        "development_accuracy": float(dev_accuracy),
+        "development_predictions": int(dev_n),
+        "development_coverage": float(dev_n / len(dev)),
+        "holdout_predictions": int(len(selected_hold)),
+        "holdout_coverage": float(len(selected_hold) / len(hold)),
+        "holdout_accuracy": (
+            float((selected_hold["y_true"].astype(int) == (selected_hold["p_up"].astype(float) >= 0.5).astype(int)).mean())
+            if len(selected_hold) else None
+        ),
+        "status": "HOLDOUT_EVALUATED" if len(selected_hold) else "NO_HOLDOUT_PREDICTIONS_AT_THRESHOLD",
+    })
+    return result
+
+
 def evaluate_research(cycles: pd.DataFrame, output_dir: Path) -> dict[str, Any]:
     output_dir.mkdir(parents=True, exist_ok=True)
     data = cycles.copy().sort_values("expiry_date").reset_index(drop=True)
@@ -784,6 +845,12 @@ def evaluate_research(cycles: pd.DataFrame, output_dir: Path) -> dict[str, Any]:
         calendar_heuristic_fraction=("confirmatory_eligible", lambda x: float((~x.astype(bool)).mean())),
     ).reset_index()
     by_year.to_csv(output_dir / "yearly_target_summary.csv", index=False)
+    selective_report = evaluate_selective_threshold(
+        dev_pred_records.get(chosen, []),
+        hold_records.get(chosen, []),
+        target_accuracy=0.70,
+        minimum_predictions=20,
+    )
     summary = {
         "run_utc": datetime.now(timezone.utc).isoformat(),
         "observations_total_labels": int(len(cycles)),
@@ -795,6 +862,7 @@ def evaluate_research(cycles: pd.DataFrame, output_dir: Path) -> dict[str, Any]:
         "minimum_training_history": int(min_history),
         "pre_registered_target_training_history": 104,
         "development_selected_model": chosen,
+        "selective_prediction_70pct_target": selective_report,
         "active_feature_columns": active_features,
         "optional_context_features_active": [c for c in active_features if c.startswith("ctx_")],
         "calendar_status": "EXPLORATORY_ONLY",
