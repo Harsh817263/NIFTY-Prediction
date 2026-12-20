@@ -143,7 +143,7 @@ def test_selective_threshold_is_selected_on_development_and_reported_on_holdout(
     for _ in range(30):
         development.append({"y_true": 1, "p_up": 0.80})
     for _ in range(10):
-        development.append({"y_true": 0, "p_up": 0.60})
+        development.append({"y_true": 0, "p_up": 0.52})
     holdout = [
         {"y_true": 1, "p_up": 0.82},
         {"y_true": 1, "p_up": 0.78},
@@ -151,19 +151,19 @@ def test_selective_threshold_is_selected_on_development_and_reported_on_holdout(
         {"y_true": 1, "p_up": 0.76},
         {"y_true": 0, "p_up": 0.20},
         {"y_true": 0, "p_up": 0.25},
-        {"y_true": 0, "p_up": 0.30},
-        {"y_true": 1, "p_up": 0.60},
+        {"y_true": 1, "p_up": 0.30},
+        {"y_true": 1, "p_up": 0.48},
         {"y_true": 0, "p_up": 0.60},
-        {"y_true": 1, "p_up": 0.55},
+        {"y_true": 1, "p_up": 0.53},
     ]
 
     report = evaluate_selective_threshold(development, holdout, target_accuracy=0.70, minimum_predictions=20)
 
     assert report["threshold_selected_on_development"] == 0.55
-    assert report["development_accuracy"] == 0.75
-    assert report["development_predictions"] == 40
+    assert report["development_accuracy"] == 1.0
+    assert report["development_predictions"] == 30
     assert report["holdout_predictions"] == 7
-    assert abs(report["holdout_accuracy"] - (4 / 7)) < 1e-12
+    assert abs(report["holdout_accuracy"] - (6 / 7)) < 1e-12
 
 
 def test_selective_threshold_does_not_claim_70_without_development_evidence():
