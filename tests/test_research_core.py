@@ -210,3 +210,77 @@ def test_technical_indicators_are_calculated_from_prior_completed_sessions_only(
     assert set(technical).issubset(values)
     assert all(pd.notna(values[name]) for name in technical)
     assert set(technical).issubset(FEATURE_COLUMNS)
+
+
+def test_minute_loader_preserves_valid_volume_and_marks_invalid_as_missing(tmp_path):
+    path = tmp_path / "with_volume.csv"
+    path.write_text(
+        "Timestamp,Open,High,Low,Close,Volume\\n"
+        "2025-01-06 09:15:00,100,101,99,100.5,1000\\n"
+        "2025-01-06 09:16:00,100.5,102,100,101.5,-5\\n",
+        encoding="utf-8",
+    )
+    data, _ = load_minute_files([path])
+    assert data["volume"].iloc[0] == 1000
+    assert pd.isna(data["volume"].iloc[1])
+
+
+def test_daily_aggregates_reports_volume_only_for_complete_sessions():
+    stamps = pd.date_range("2025-01-06 09:15:00", periods=3, freq="min", tz="Asia/Kolkata")
+    frame = pd.DataFrame({
+        "timestamp": stamps,
+        "open": [100.0, 100.0, 100.0],
+        "high": [101.0, 101.0, 101.0],
+        "low": [99.0, 99.0, 99.0],
+        "close": [100.0, 100.0, 100.0],
+        "volume": [10.0, 20.0, 30.0],
+        "session_date": [stamp.date() for stamp in stamps],
+    })
+    daily = daily_aggregates(frame)
+    assert daily.loc[0, "session_volume"] == 60.0
+    assert daily.loc[0, "volume_coverage"] == 1.0
+    frame.loc[1, "volume"] = float("nan")
+    partial = daily_aggregates(frame)
+    assert pd.isna(partial.loc[0, "session_volume"])
+    assert partial.loc[0, "volume_coverage"] == 2 / 3
+
+
+def test_candle_volume_features_use_only_completed_sessions_before_anchor():
+    dates = pd.bdate_range("2024-01-01", periods=100)
+    close = pd.Series([100.0 + i * 0.4 + (i % 4) * 0.1 for i in range(100)])
+    daily = pd.DataFrame({
+        "session_date": dates,
+        "session_open": close - 0.2,
+        "session_high": close + 1.0,
+        "session_low": close - 1.0,
+        "session_close": close,
+        "session_volume": [1000.0 + i * 25 for i in range(100)],
+    })
+    anchor_date = pd.Timestamp("2024-05-20")
+    anchor_row = pd.Series({
+        "anchor_price": 150.0,
+        "anchor_timestamp": pd.Timestamp("2024-05-20 10:00:00", tz="Asia/Kolkata"),
+    })
+    empty_minutes = pd.DataFrame(columns=["timestamp", "open", "high", "low", "close", "session_date"])
+    values = _calculate_features(
+        daily, empty_minutes, anchor_date, anchor_row, 0.01, "UP", pd.Timestamp("2024-05-16")
+    )
+    latest = daily.loc[daily["session_date"] < anchor_date].iloc[-1]
+    expected_body = (latest["session_close"] - latest["session_open"]) / latest["session_open"]
+    assert abs(values["candle_body_pct"] - expected_body) < 1e-12
+    assert 0.0 <= values["candle_close_location"] <= 1.0
+    assert values["volume_rel20"] > 0
+    assert pd.notna(values["volume_z20"])
+    assert set([
+        "candle_body_pct", "candle_upper_wick_pct", "candle_lower_wick_pct",
+        "candle_close_location", "candle_range_pct", "volume_rel20", "volume_z20",
+        "price_volume_efficiency",
+    ]).issubset(FEATURE_COLUMNS)
+    # Appending future observations must not change the historical feature vector.
+    future = daily.copy()
+    future.loc[len(future)] = [pd.Timestamp("2024-06-01"), 999, 1000, 998, 999, 1e9]
+    future_values = _calculate_features(
+        future, empty_minutes, anchor_date, anchor_row, 0.01, "UP", pd.Timestamp("2024-05-16")
+    )
+    for key in ("candle_body_pct", "candle_close_location", "volume_rel20", "volume_z20"):
+        assert values[key] == future_values[key]
