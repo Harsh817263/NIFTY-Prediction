@@ -37,6 +37,10 @@ FEATURE_COLUMNS = [
     "prior_cycle_return", "prior_cycle_up",
     "prior_close_range_position", "session_gap_days",
     "post_expiry_change", "month_sin", "month_cos",
+    "rsi_14", "macd", "macd_signal", "macd_hist",
+    "sma_5_gap", "sma_20_gap", "ema_12_26_gap",
+    "bb_percent_b", "bb_width", "atr_14_pct", "adx_14",
+    "stoch_k_14", "momentum_10", "cci_20",
     "ctx_india_vix", "ctx_india_vix_ret1", "ctx_india_vix_ret5",
     "ctx_sp500_ret1", "ctx_nasdaq_ret1", "ctx_usdinr_ret1", "ctx_crude_ret1",
 ]
@@ -405,6 +409,58 @@ def _calculate_features(
         )
     else:
         values["prior_close_range_position"] = np.nan
+    # Technical indicators are computed strictly from completed sessions before the 10:00 anchor.
+    # No current-day close/high/low is used.
+    hist = prior.tail(80).copy()
+    hclose = hist["session_close"].astype(float)
+    hhigh = hist["session_high"].astype(float)
+    hlow = hist["session_low"].astype(float)
+    if len(hclose) >= 15:
+        delta = hclose.diff()
+        gain = delta.clip(lower=0).ewm(alpha=1/14, adjust=False, min_periods=14).mean()
+        loss = (-delta.clip(upper=0)).ewm(alpha=1/14, adjust=False, min_periods=14).mean()
+        rs = gain.iloc[-1] / loss.iloc[-1] if pd.notna(loss.iloc[-1]) and loss.iloc[-1] > 0 else np.nan
+        values["rsi_14"] = float(100 - 100 / (1 + rs)) if np.isfinite(rs) else (100.0 if gain.iloc[-1] > 0 and loss.iloc[-1] == 0 else np.nan)
+        ema12 = hclose.ewm(span=12, adjust=False, min_periods=12).mean()
+        ema26 = hclose.ewm(span=26, adjust=False, min_periods=26).mean()
+        macd_line = ema12 - ema26
+        signal_line = macd_line.ewm(span=9, adjust=False, min_periods=9).mean()
+        values["macd"] = float(macd_line.iloc[-1] / hclose.iloc[-1]) if hclose.iloc[-1] else np.nan
+        values["macd_signal"] = float(signal_line.iloc[-1] / hclose.iloc[-1]) if hclose.iloc[-1] else np.nan
+        values["macd_hist"] = float((macd_line.iloc[-1] - signal_line.iloc[-1]) / hclose.iloc[-1]) if hclose.iloc[-1] else np.nan
+        sma5 = hclose.tail(5).mean()
+        sma20 = hclose.tail(20).mean() if len(hclose) >= 20 else np.nan
+        values["sma_5_gap"] = float(hclose.iloc[-1] / sma5 - 1) if sma5 > 0 else np.nan
+        values["sma_20_gap"] = float(hclose.iloc[-1] / sma20 - 1) if pd.notna(sma20) and sma20 > 0 else np.nan
+        values["ema_12_26_gap"] = float((ema12.iloc[-1] - ema26.iloc[-1]) / hclose.iloc[-1]) if hclose.iloc[-1] else np.nan
+        mid = hclose.tail(20).mean()
+        sd = hclose.tail(20).std(ddof=0)
+        upper, lower = mid + 2 * sd, mid - 2 * sd
+        values["bb_percent_b"] = float((hclose.iloc[-1] - lower) / (upper - lower)) if upper > lower else np.nan
+        values["bb_width"] = float((upper - lower) / mid) if mid > 0 else np.nan
+        previous_close = hclose.shift(1)
+        true_range = pd.concat([hhigh - hlow, (hhigh - previous_close).abs(), (hlow - previous_close).abs()], axis=1).max(axis=1)
+        atr = true_range.ewm(alpha=1/14, adjust=False, min_periods=14).mean()
+        values["atr_14_pct"] = float(atr.iloc[-1] / hclose.iloc[-1]) if pd.notna(atr.iloc[-1]) and hclose.iloc[-1] else np.nan
+        up_move = hhigh.diff()
+        down_move = -hlow.diff()
+        plus_dm = up_move.where((up_move > down_move) & (up_move > 0), 0.0)
+        minus_dm = down_move.where((down_move > up_move) & (down_move > 0), 0.0)
+        plus_di = 100 * plus_dm.ewm(alpha=1/14, adjust=False, min_periods=14).mean() / atr
+        minus_di = 100 * minus_dm.ewm(alpha=1/14, adjust=False, min_periods=14).mean() / atr
+        dx = 100 * (plus_di - minus_di).abs() / (plus_di + minus_di).replace(0, np.nan)
+        adx = dx.ewm(alpha=1/14, adjust=False, min_periods=14).mean()
+        values["adx_14"] = float(adx.iloc[-1]) if pd.notna(adx.iloc[-1]) else np.nan
+        lowest, highest = hlow.tail(14).min(), hhigh.tail(14).max()
+        values["stoch_k_14"] = float(100 * (hclose.iloc[-1] - lowest) / (highest - lowest)) if highest > lowest else np.nan
+        values["momentum_10"] = float(hclose.iloc[-1] / hclose.iloc[-11] - 1) if len(hclose) > 10 and hclose.iloc[-11] > 0 else np.nan
+        typical = (hhigh + hlow + hclose) / 3
+        typical_mean = typical.tail(20).mean()
+        mean_dev = (typical.tail(20) - typical_mean).abs().mean()
+        values["cci_20"] = float((typical.iloc[-1] - typical_mean) / (0.015 * mean_dev)) if mean_dev > 0 else np.nan
+    else:
+        for indicator in ("rsi_14", "macd", "macd_signal", "macd_hist", "sma_5_gap", "sma_20_gap", "ema_12_26_gap", "bb_percent_b", "bb_width", "atr_14_pct", "adx_14", "stoch_k_14", "momentum_10", "cci_20"):
+            values[indicator] = np.nan
     values["session_gap_days"] = int((anchor_date - previous_expiry).days)
     values["post_expiry_change"] = 1.0 if anchor_date >= EXPIRY_REGIME_CHANGE else 0.0
     month_angle = 2.0 * math.pi * (anchor_date.month - 1) / 12.0
@@ -710,6 +766,67 @@ def _rolling_predictions(
     return records, fitted_counts
 
 
+def evaluate_selective_threshold(
+    development_records: Iterable[dict[str, Any]],
+    holdout_records: Iterable[dict[str, Any]],
+    target_accuracy: float = 0.70,
+    minimum_predictions: int = 20,
+) -> dict[str, Any]:
+    """Choose an abstention threshold on development OOF predictions only."""
+    dev = pd.DataFrame(list(development_records))
+    hold = pd.DataFrame(list(holdout_records))
+    result: dict[str, Any] = {
+        "target_accuracy": float(target_accuracy),
+        "minimum_development_predictions": int(minimum_predictions),
+        "threshold_selected_on_development": None,
+        "development_accuracy": None,
+        "development_predictions": 0,
+        "development_coverage": 0.0,
+        "holdout_accuracy": None,
+        "holdout_predictions": 0,
+        "holdout_coverage": 0.0,
+        "status": "NO_DEVELOPMENT_THRESHOLD_MET",
+        "selection_rule": "lowest confidence threshold with development accuracy >= target and minimum sample count; holdout never used for threshold selection",
+    }
+    if dev.empty or hold.empty or not {"y_true", "p_up"}.issubset(dev.columns) or not {"y_true", "p_up"}.issubset(hold.columns):
+        result["status"] = "INSUFFICIENT_PREDICTION_RECORDS"
+        return result
+    dev = dev.dropna(subset=["y_true", "p_up"]).copy()
+    hold = hold.dropna(subset=["y_true", "p_up"]).copy()
+    if dev.empty or hold.empty:
+        result["status"] = "INSUFFICIENT_PREDICTION_RECORDS"
+        return result
+    dev["confidence"] = np.maximum(dev["p_up"].astype(float), 1.0 - dev["p_up"].astype(float))
+    hold["confidence"] = np.maximum(hold["p_up"].astype(float), 1.0 - hold["p_up"].astype(float))
+    thresholds = (0.55, 0.60, 0.65, 0.70, 0.75, 0.80, 0.85, 0.90)
+    feasible = []
+    for threshold in thresholds:
+        selected = dev.loc[dev["confidence"] >= threshold]
+        if len(selected) < minimum_predictions:
+            continue
+        accuracy = float((selected["y_true"].astype(int) == (selected["p_up"].astype(float) >= 0.5).astype(int)).mean())
+        if accuracy >= target_accuracy:
+            feasible.append((threshold, accuracy, len(selected)))
+    if not feasible:
+        return result
+    threshold, dev_accuracy, dev_n = min(feasible, key=lambda row: row[0])
+    selected_hold = hold.loc[hold["confidence"] >= threshold]
+    result.update({
+        "threshold_selected_on_development": float(threshold),
+        "development_accuracy": float(dev_accuracy),
+        "development_predictions": int(dev_n),
+        "development_coverage": float(dev_n / len(dev)),
+        "holdout_predictions": int(len(selected_hold)),
+        "holdout_coverage": float(len(selected_hold) / len(hold)),
+        "holdout_accuracy": (
+            float((selected_hold["y_true"].astype(int) == (selected_hold["p_up"].astype(float) >= 0.5).astype(int)).mean())
+            if len(selected_hold) else None
+        ),
+        "status": "HOLDOUT_EVALUATED" if len(selected_hold) else "NO_HOLDOUT_PREDICTIONS_AT_THRESHOLD",
+    })
+    return result
+
+
 def evaluate_research(cycles: pd.DataFrame, output_dir: Path) -> dict[str, Any]:
     output_dir.mkdir(parents=True, exist_ok=True)
     data = cycles.copy().sort_values("expiry_date").reset_index(drop=True)
@@ -784,6 +901,36 @@ def evaluate_research(cycles: pd.DataFrame, output_dir: Path) -> dict[str, Any]:
         calendar_heuristic_fraction=("confirmatory_eligible", lambda x: float((~x.astype(bool)).mean())),
     ).reset_index()
     by_year.to_csv(output_dir / "yearly_target_summary.csv", index=False)
+    # Per-indicator walk-forward tests: one indicator at a time, same chronological
+    # development/holdout split, same expanding-window Logistic Regression pipeline.
+    indicator_rows: list[dict[str, Any]] = []
+    for indicator in active_features:
+        dev_single, _ = _rolling_predictions(dev, [indicator], ["logistic"], min_history)
+        hold_single, _ = _rolling_predictions(feature_data, [indicator], ["logistic"], split_idx)
+        for scope, records in (("development", dev_single.get("logistic", [])), ("holdout", hold_single.get("logistic", []))):
+            frame = pd.DataFrame(records)
+            if frame.empty:
+                indicator_rows.append({"indicator": indicator, "scope": scope, "n": 0, "accuracy": None, "balanced_accuracy": None})
+                continue
+            metric = compute_metrics(indicator, frame["y_true"], frame["y_pred"], frame["p_up"], True)
+            indicator_rows.append({
+                "indicator": indicator, "scope": scope, "n": metric["n"],
+                "accuracy": metric["accuracy"], "balanced_accuracy": metric["balanced_accuracy"],
+                "precision_up": metric["precision_up"], "recall_up": metric["recall_up"],
+                "f1_macro": metric["f1_macro"], "mcc": metric["mcc"],
+                "brier": metric["brier"], "roc_auc": metric["roc_auc"],
+                "wilson_95_low": metric["accuracy_wilson_95_low"],
+                "wilson_95_high": metric["accuracy_wilson_95_high"],
+                "model": "single_feature_logistic_walk_forward",
+            })
+    indicator_report = pd.DataFrame(indicator_rows)
+    indicator_report.to_csv(output_dir / "indicator_accuracy.csv", index=False)
+    selective_report = evaluate_selective_threshold(
+        dev_pred_records.get(chosen, []),
+        hold_records.get(chosen, []),
+        target_accuracy=0.70,
+        minimum_predictions=20,
+    )
     summary = {
         "run_utc": datetime.now(timezone.utc).isoformat(),
         "observations_total_labels": int(len(cycles)),
@@ -795,6 +942,9 @@ def evaluate_research(cycles: pd.DataFrame, output_dir: Path) -> dict[str, Any]:
         "minimum_training_history": int(min_history),
         "pre_registered_target_training_history": 104,
         "development_selected_model": chosen,
+        "selective_prediction_70pct_target": selective_report,
+        "indicator_accuracy_report": "indicator_accuracy.csv",
+        "indicator_count_evaluated": int(len(active_features)),
         "active_feature_columns": active_features,
         "optional_context_features_active": [c for c in active_features if c.startswith("ctx_")],
         "calendar_status": "EXPLORATORY_ONLY",
@@ -886,3 +1036,5 @@ def save_figures(cycles: pd.DataFrame, results_dir: Path) -> list[str]:
     plt.close(fig)
     created.append(p2.name)
     return created
+
+# Trigger full indicator-combination research run on GitHub Actions.

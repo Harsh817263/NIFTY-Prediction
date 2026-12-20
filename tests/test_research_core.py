@@ -4,6 +4,7 @@ import pandas as pd
 
 from scripts.research_core import (
     _parse_timestamp_column, load_minute_files, daily_aggregates, construct_weekly_table, apply_official_daily_closes,
+    evaluate_selective_threshold, _calculate_features, FEATURE_COLUMNS,
 )
 
 
@@ -133,3 +134,79 @@ def test_official_close_override_uses_nse_close(tmp_path):
     assert result["session_close"].tolist() == [103.5, 104.5]
     assert result["session_close_archive"].tolist() == [103.0, 104.0]
     assert report["official_sessions_matched"] == 2
+
+
+
+def test_selective_threshold_is_selected_on_development_and_reported_on_holdout():
+    development = []
+    # 30 confident correct predictions; 10 lower-confidence incorrect predictions.
+    for _ in range(30):
+        development.append({"y_true": 1, "p_up": 0.80})
+    for _ in range(10):
+        development.append({"y_true": 0, "p_up": 0.52})
+    holdout = [
+        {"y_true": 1, "p_up": 0.82},
+        {"y_true": 1, "p_up": 0.78},
+        {"y_true": 1, "p_up": 0.77},
+        {"y_true": 1, "p_up": 0.76},
+        {"y_true": 0, "p_up": 0.20},
+        {"y_true": 0, "p_up": 0.25},
+        {"y_true": 1, "p_up": 0.30},
+        {"y_true": 1, "p_up": 0.48},
+        {"y_true": 0, "p_up": 0.60},
+        {"y_true": 1, "p_up": 0.53},
+    ]
+
+    report = evaluate_selective_threshold(development, holdout, target_accuracy=0.70, minimum_predictions=20)
+
+    assert report["threshold_selected_on_development"] == 0.55
+    assert report["development_accuracy"] == 1.0
+    assert report["development_predictions"] == 30
+    assert report["holdout_predictions"] == 7
+    assert abs(report["holdout_accuracy"] - (6 / 7)) < 1e-12
+
+
+def test_selective_threshold_does_not_claim_70_without_development_evidence():
+    development = [{"y_true": i % 2, "p_up": 0.60 if i % 2 == 0 else 0.40} for i in range(40)]
+    holdout = [{"y_true": i % 2, "p_up": 0.60 if i % 2 == 0 else 0.40} for i in range(20)]
+
+    report = evaluate_selective_threshold(development, holdout, target_accuracy=0.70, minimum_predictions=20)
+
+    assert report["threshold_selected_on_development"] is None
+    assert report["holdout_accuracy"] is None
+    assert report["status"] == "NO_DEVELOPMENT_THRESHOLD_MET"
+
+
+
+def test_technical_indicators_are_calculated_from_prior_completed_sessions_only():
+    dates = pd.bdate_range("2024-01-01", periods=90)
+    close = pd.Series([100.0 + i * 0.7 + (i % 5) * 0.2 for i in range(90)])
+    daily = pd.DataFrame({
+        "session_date": dates,
+        "session_open": close - 0.3,
+        "session_high": close + 1.0,
+        "session_low": close - 1.0,
+        "session_close": close,
+    })
+    anchor_date = pd.Timestamp("2024-05-06")
+    anchor_row = pd.Series({
+        "anchor_price": 165.0,
+        "anchor_timestamp": pd.Timestamp("2024-05-06 10:00:00", tz="Asia/Kolkata"),
+    })
+    values = _calculate_features(
+        daily=daily,
+        minutes=pd.DataFrame(columns=["timestamp", "open", "high", "low", "close", "session_date"]),
+        anchor_date=anchor_date,
+        anchor_row=anchor_row,
+        previous_cycle_return=0.01,
+        previous_cycle_label="UP",
+        previous_expiry=pd.Timestamp("2024-05-02"),
+    )
+    technical = [
+        "rsi_14", "macd", "macd_signal", "macd_hist", "sma_5_gap",
+        "sma_20_gap", "ema_12_26_gap", "bb_percent_b", "bb_width",
+        "atr_14_pct", "adx_14", "stoch_k_14", "momentum_10", "cci_20",
+    ]
+    assert set(technical).issubset(values)
+    assert all(pd.notna(values[name]) for name in technical)
+    assert set(technical).issubset(FEATURE_COLUMNS)
