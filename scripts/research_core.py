@@ -166,6 +166,8 @@ def daily_aggregates(minutes: pd.DataFrame) -> pd.DataFrame:
     if minutes.empty:
         raise ValueError("No market bars after validation.")
     ordered = minutes.sort_values("timestamp").copy()
+    if "volume" not in ordered.columns:
+        ordered["volume"] = np.nan
     result = ordered.groupby("session_date", sort=True).agg(
         session_open=("open", "first"),
         session_high=("high", "max"),
