@@ -215,9 +215,9 @@ def test_technical_indicators_are_calculated_from_prior_completed_sessions_only(
 def test_minute_loader_preserves_valid_volume_and_marks_invalid_as_missing(tmp_path):
     path = tmp_path / "with_volume.csv"
     path.write_text(
-        "Timestamp,Open,High,Low,Close,Volume\\n"
-        "2025-01-06 09:15:00,100,101,99,100.5,1000\\n"
-        "2025-01-06 09:16:00,100.5,102,100,101.5,-5\\n",
+        "Timestamp,Open,High,Low,Close,Volume\n"
+        "2025-01-06 09:15:00,100,101,99,100.5,1000\n"
+        "2025-01-06 09:16:00,100.5,102,100,101.5,-5\n",
         encoding="utf-8",
     )
     data, _ = load_minute_files([path])
