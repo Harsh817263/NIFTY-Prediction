@@ -15,7 +15,10 @@ from typing import Any
 import pandas as pd
 import requests
 
-from research_core import load_minute_files
+try:
+    from .research_core import load_minute_files
+except ImportError:  # direct execution as `python scripts/audit_trademarkk_anchor.py`
+    from research_core import load_minute_files
 
 ROOT = Path(__file__).resolve().parents[1]
 CACHE = ROOT / "data" / "cache" / "trademarkk"
