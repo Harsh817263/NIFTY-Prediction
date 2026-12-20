@@ -26,6 +26,7 @@ on:
       - "tests/test_archive_close_reconciliation.py"
       - "scripts/fetch_dhan_recent.py"
       - "tests/test_research_core.py"
+      - "tests/test_context_features.py"
       - "notebooks/NIFTY_Prediction_Colab_Runner.ipynb"
       - "requirements.txt"
   schedule:
